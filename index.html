@@ -1210,6 +1210,7 @@ body.sim{padding-bottom:92px}
       <summary><span class="t">المطر · الساعات الجاية</span><span class="hint" id="rainHint">بجيب التوقع…</span></summary>
       <div class="body">
         <div class="rnote" style="padding:10px 12px;font-size:12.5px;line-height:1.8;margin-bottom:10px">مفيش رادار لمصر من المصادر المجانية (مفيش تغطية رادار على مصر)، فاللي تحت ده <b>توقع من موديل طقس</b> مش رصد رادار.</div>
+        <div id="rainNow" style="font-size:15px;font-weight:800;line-height:1.8;margin-bottom:8px">بجيب اللي بيحصل دلوقتي…</div>
         <div id="rainSum" style="font-size:14px;font-weight:700;margin-bottom:10px">بجيب التوقع…</div>
         <div id="rainRows"></div>
         <div id="rainSrc" class="rnote" style="margin-top:10px;padding:10px 12px;font-size:12.5px;line-height:1.8">…</div>
@@ -2051,7 +2052,7 @@ async function runRoute(){
   const fromQ=document.getElementById("rFrom").value.trim(), toQ=document.getElementById("rTo").value.trim();
   const stopQ=((document.getElementById("rStop")||{}).value||"").trim();
   const depart=departMs();
-  if(!fromQ||!toQ){ out.innerHTML='<div class="rnote">اكتب منين ورايح فين.</div>'; return; }
+  if(!fromQ||!toQ){ window.__trip=null; out.innerHTML='<div class="rnote">اكتب منين ورايح فين.</div>'; return; }
   btn.disabled=true; btn.textContent="بيحسب…";
   out.innerHTML='<div class="rnote">بجيب الطريق من الخريطة وأقرأ الطقس على طوله…</div>';
   try{
@@ -2089,6 +2090,7 @@ async function runRoute(){
     const sNow=summarize(rows,stepM), sLater=summarize(altRows,stepM);
     const S=summarize(rows,stepM);
     const km=(rt.distance/1000).toFixed(0), mins=Math.round(rt.duration/60), arr=depart+rt.duration*1000;
+    window.__trip={depart:depart, arr:arr, dest:{lat:B.lat, lon:B.lon, name:B.name}, to:toQ, at:Date.now()};
 
     const cls = S.wetN===0?"ok":(S.maxMm>=RAIN_HEAVY?"bad":S.maxMm>=RAIN_MED?"warn":"warn");
     let verdict;
@@ -2659,8 +2661,19 @@ renderAll();
   const box=$("wear"); if(!box) return;
   let W=null, tried=false, loading=false;
 
+  /* لو في مشوار محسوب: اللبس على وقت الوصول ومكان الوجهة. غير كده: على المكان اللي على الشاشة */
+  function trip(){
+    try{
+      const T=window.__trip; if(!T||!T.dest) return null;
+      const to=(($("rTo")||{}).value||"").trim();
+      if(!to||(T.to&&T.to!==to)) return null;
+      return T;
+    }catch(e){ return null; }
+  }
   function spot(){
     try{
+      const T=trip();
+      if(T) return {lat:T.dest.lat, lon:T.dest.lon, name:T.dest.name||"الوجهة", arr:T.arr};
       const L=window.__wxLoc; return L?{lat:L.lat, lon:L.lon, name:L.name||""}:null;
     }catch(e){ return null; }
   }
@@ -2677,6 +2690,14 @@ renderAll();
     loading=false; draw();
   }
   function sel(){
+    const T=trip();
+    if(T){
+      const sv=new Date(T.arr).toLocaleString("sv-SE",{timeZone:"Africa/Cairo"}); /* YYYY-MM-DD HH:MM:SS */
+      const today=new Date().toLocaleString("sv-SE",{timeZone:"Africa/Cairo"}).slice(0,10);
+      const day=sv.slice(0,10)===today?0:1;
+      const hr=Math.min(23,Math.max(0,parseInt(sv.slice(11,13),10)||0));
+      return {day:day, hr:hr, tv:sv.slice(11,16), trip:true};
+    }
     const d=document.querySelector('input[name="rDay"]:checked');
     const day=(d&&d.value==="1")?1:0;
     const tv=($("rTime")&&$("rTime").value)||"07:30";
@@ -2701,8 +2722,9 @@ renderAll();
   function icon(k){ return ["🧥","🧥","👕"][k]; }
   function draw(){
     const when=$("wearWhen"), line=$("wearLine"), ex=$("wearExtra"), ic=$("wearIcon");
-    const s=sel();
-    when.textContent=(s.day?"بكرة":"نهاردة")+" الساعة "+s.tv;
+    const s=sel(), T=trip();
+    when.textContent=T ? ("توصل "+s.tv+" · "+(T.dest.name||"الوجهة")) : ((s.day?"بكرة":"نهاردة")+" الساعة "+s.tv);
+    const nh=$("nowHint"); if(nh) nh.textContent=T ? "على وقت وصولك ومكان الوجهة" : "على حسب الوقت اللي على الشاشة";
     if(!window.__wxLoc){ box.classList.add("off"); ic.textContent="🧥"; line.textContent="حدد مكانك الأول (موقعي دلوقتي، دبوس على الخريطة أو منطقة) وأقولك تلبس إيه."; ex.innerHTML=""; return; }
     if(!W){ box.classList.add("off"); ic.textContent="🧥";
       line.textContent= tried&&!loading ? "مش قادر أجيب التوقع دلوقتي، جرّب تحدّث الصفحة." : "بجهّز التوقع…";
@@ -2711,7 +2733,7 @@ renderAll();
     if(!a){ box.classList.add("off"); line.textContent="التوقع للساعة دي مش متاح."; ex.innerHTML=""; return; }
     box.classList.remove("off");
     const o=outfit(a.t); ic.textContent=icon(o.k);
-    let txt="الجو "+Math.round(a.t)+"° ومحسوسة "+Math.round(a.f)+"°، البس "+o.t+".";
+    let txt=(T?"عند الوصول: ":"")+"الجو "+Math.round(a.t)+"° ومحسوسة "+Math.round(a.f)+"°، البس "+o.t+".";
     line.textContent=txt;
     const tags=[];
     /* الصبح مقابل الضهر: فرق محسوسة ٤ درجات أو أكتر يظهر بأسماء الساعات */
@@ -2738,7 +2760,7 @@ renderAll();
   document.addEventListener("input",e=>{ if(e.target&&e.target.id==="rTime") draw(); });
   const hrs=$("hours"); if(hrs) new MutationObserver(()=>{ setTimeout(draw,50); }).observe(hrs,{childList:true});
   /* لما المشوار المحفوظ يتغير الساعة/اليوم من برّه */
-  setInterval(()=>{ const s=sel(); const k=s.day+"|"+s.tv; const L=window.__wxLoc; const lk=L?L.lat+","+L.lon:""; if(lk!==go.l){ go.l=lk; W=null; tried=false; if(L) load(); else draw(); return; } if(k!==go.k){ go.k=k; draw(); } },700);
+  setInterval(()=>{ const s=sel(); const k=s.day+"|"+s.tv; const p=spot(); const lk=p?(p.lat+","+p.lon+"|"+(p.arr||"")):""; if(lk!==go.l){ go.l=lk; W=null; tried=false; if(p) load(); else draw(); return; } if(k!==go.k){ go.k=k; draw(); } },700);
   if(document.readyState==="loading") document.addEventListener("DOMContentLoaded",go); else go();
 })();
 </script>
@@ -3612,73 +3634,118 @@ setTimeout(fit,1500);})();
 
 
 <script>
-/* ---------- المطر في الساعات الجاية: توقع موديل (Open-Meteo) مش رادار ---------- */
+/* ---------- المطر: دلوقتي + الساعات الجاية (توقع موديل Open-Meteo، مش رصد) ---------- */
 (function(){
   const g=id=>document.getElementById(id);
-  let busy=false, last=null, lastKey="";
+  let busy=false, last=null, lastLoc="", lastTime="";
+  const PAD=n=>String(n).padStart(2,"0");
   function hm(iso){ return iso && iso.length>=16 ? iso.slice(11,16) : "—"; }
+  function cairoNow(){ return new Date().toLocaleString("sv-SE",{timeZone:"Africa/Cairo"}).replace(" ","T"); }
+  function dayKey(offset){ const base=cairoNow().slice(0,10); const d=new Date(base+"T00:00:00Z"); d.setUTCDate(d.getUTCDate()+offset); return d.toISOString().slice(0,10); }
+  const RAIN_CODES=c=>[51,53,55,56,57,61,63,65,66,67,80,81,82,95,96,99].indexOf(c)>=0;
+  /* الوقت اللي على الشاشة: دلوقتي لو مفيش اختيار، أو الوقت اللي اختاره من «هتتحرك الساعة» */
+  function pick(){
+    const d=document.querySelector('input[name="rDay"]:checked');
+    const day=(d&&d.value==="1")?1:0;
+    const tv=(g("rTime")||{}).value||"";
+    const m=/^(\d{1,2}):(\d{2})$/.exec(tv);
+    if(!m||(window.__tAuto&&day===0)) return {now:true};
+    return {now:false, day:day, key:dayKey(day)+"T"+PAD(+m[1])+":00", tv:PAD(+m[1])+":"+m[2]};
+  }
   async function load(){
     if(busy) return; busy=true;
-    const hint=g("rainHint"), sum=g("rainSum"), rows=g("rainRows"), src=g("rainSrc");
+    const hint=g("rainHint"), sum=g("rainSum"), rows=g("rainRows"), src=g("rainSrc"), nowEl=g("rainNow");
     const L=window.__wxLoc;
     if(!L){
       hint.textContent="محتاج مكان";
-      sum.textContent="حدد مكانك الأول (البيت أو موقعك دلوقتي) وأنا أجيب توقع المطر للساعات الجاية.";
-      rows.innerHTML=""; src.textContent="مفيش مكان متحدد، فمفيش توقع."; busy=false; return;
+      if(nowEl) nowEl.textContent="دوس «📍 موقعي دلوقتي» أو اختار منطقة، وبعدها أقولك بتمطر دلوقتي عندك ولا لأ.";
+      sum.textContent=""; rows.innerHTML=""; src.textContent="مفيش مكان متحدد، فمفيش توقع."; busy=false; return;
     }
     hint.textContent="بجيب التوقع…";
     try{
-      const u="https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+"&hourly=precipitation,precipitation_probability&forecast_days=1&timezone=Africa%2FCairo&t="+Date.now();
+      const u="https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+
+        "&current=temperature_2m,precipitation,rain,showers,weather_code"+
+        "&hourly=precipitation,precipitation_probability,weather_code"+
+        "&forecast_days=3&timezone=Africa%2FCairo&t="+Date.now();
       const r=await fetch(u,{cache:"no-store"});
       if(!r.ok) throw new Error("HTTP "+r.status);
       const j=await r.json();
       const h=j.hourly||{}, t=h.time||[], mm=h.precipitation||[], pp=h.precipitation_probability||[];
       if(!t.length) throw new Error("المصدر رجّع صفر ساعة");
-      const nowStr=new Date().toLocaleString("sv-SE",{timeZone:"Africa/Cairo"}).replace(" ","T").slice(0,13);
-      let i0=t.findIndex(x=>x.slice(0,13)>=nowStr);
-      if(i0<0) i0=0;
+      const cur=j.current||{};
       const MODS=[["ecmwf_ifs025","ECMWF"],["icon_seamless","ICON"],["gfs_seamless","GFS"],["gem_seamless","GEM"]];
+      const pres=await Promise.all(MODS.map(m2=>fetch("https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+"&hourly=precipitation,precipitation_probability&models="+m2[0]+"&forecast_days=3&timezone=Africa%2FCairo&t="+Date.now()).then(r2=>r2.ok?r2.json():null).catch(()=>null)));
       const perM={};
-      const pres=await Promise.all(MODS.map(m2=>fetch("https://api.open-meteo.com/v1/forecast?latitude="+L.lat+"&longitude="+L.lon+"&hourly=precipitation,precipitation_probability&models="+m2[0]+"&forecast_days=1&timezone=Africa%2FCairo&t="+Date.now()).then(r=>r.ok?r.json():null).catch(()=>null)));
       MODS.forEach((m2,i)=>{ const x=(pres[i]&&pres[i].hourly)||null; perM[m2[0]]={nm:m2[1],mm:x?(x.precipitation||null):null,pp:x?(x.precipitation_probability||null):null,time:x?(x.time||null):null}; });
-      const ixOf=(m2,k)=>{ const a=perM[m2].time; if(!a) return -1; return a.indexOf(t[k]); };
+      const ixOf=(k2,k)=>{ const a=perM[k2].time; if(!a) return -1; return a.indexOf(t[k]); };
       const mmMax=k=>{ let v=mm[k]||0; MODS.forEach(m2=>{ const ix=ixOf(m2[0],k); if(ix<0) return; const a=perM[m2[0]].mm; if(a&&a[ix]!=null&&a[ix]>v) v=a[ix]; }); return v||0; };
       const ppAt=k=>{ let v=null; const put=x=>{ if(x!=null&&isFinite(x)) v=(v==null?x:Math.max(v,x)); };
         put(pp[k]);
         MODS.forEach(m2=>{ const ix=ixOf(m2[0],k); if(ix<0) return; const a=perM[m2[0]].pp; if(a) put(a[ix]); });
         return v; };
-      const slice=t.slice(i0,i0+12).map((tt,k)=>({t:tt,mm:mmMax(i0+k),pp:ppAt(i0+k)}));
-      const maxMm=Math.max.apply(null,slice.map(x=>x.mm));
+      const whoSee=(from,n)=>{ const out=[]; MODS.forEach(m2=>{ const a=perM[m2[0]].mm; if(!a) return; for(let k=from;k<Math.min(from+n,t.length);k++){ const ix=ixOf(m2[0],k); if(ix>=0&&(a[ix]||0)>=0.1){ out.push(perM[m2[0]].nm); return; } } }); return out; };
+      const nowKey=cairoNow().slice(0,13);
+      const S=pick();
+      let i0=-1;
+      if(!S.now){ i0=t.indexOf(S.key); if(i0>=0 && t[i0].slice(0,13)<nowKey) i0=-1; }
+      const startIsNow = i0<0;
+      if(i0<0){ i0=t.findIndex(x=>x.slice(0,13)>=nowKey); if(i0<0) i0=0; }
+      lastLoc=L.lat+","+L.lon; lastTime=(S.now?"now":S.key)+"|"+nowKey;
+      const lastIdx=Math.min(i0+12,t.length)-1;
+      const slice=[]; for(let k=i0;k<=lastIdx;k++) slice.push({t:t[k],mm:mmMax(k),pp:ppAt(k)});
+      const maxMm=slice.reduce((a,x)=>Math.max(a,x.mm),0);
       const pps=slice.map(x=>x.pp).filter(v=>v!=null);
       const maxPp=pps.length?Math.max.apply(null,pps):null;
       const wet=slice.filter(x=>x.mm>=0.1);
+      const win="من "+hm(t[i0])+" لحد "+hm(t[lastIdx]);
       const seen=[],notSeen=[];
-      MODS.forEach(m2=>{ const a=perM[m2[0]].mm; if(!a){ notSeen.push(perM[m2[0]].nm+" (مش رادّ)"); return; } let has=false; for(let k=i0;k<Math.min(i0+12,t.length);k++){ const ix=ixOf(m2[0],k); if(ix>=0&&(a[ix]||0)>=0.1){ has=true; break; } } (has?seen:notSeen).push(perM[m2[0]].nm); });
+      MODS.forEach(m2=>{ const a=perM[m2[0]].mm; if(!a){ notSeen.push(perM[m2[0]].nm+" (مش رادّ)"); return; } let has=false; for(let k=i0;k<=lastIdx;k++){ const ix=ixOf(m2[0],k); if(ix>=0&&(a[ix]||0)>=0.1){ has=true; break; } } (has?seen:notSeen).push(perM[m2[0]].nm); });
+      /* سطر «دلوقتي»: من قراية الساعة الحالية، ولو مختار وقت مستقبلي من نفس الساعة */
+      const pNow=cur.precipitation, code=cur.weather_code, stamp=(cur.time||"").slice(11,16);
+      let nowTxt;
+      if(startIsNow){
+        if((pNow!=null&&pNow>=0.1)||RAIN_CODES(code)){
+          nowTxt="🌧 بتمطر دلوقتي عند "+(L.name||"مكانك")+" — "+(pNow!=null?pNow.toFixed(1):"…")+" مم في قراية الساعة "+stamp+" (موديل، مش رصد).";
+        } else {
+          nowTxt="☁️ مفيش مطر دلوقتي عند "+(L.name||"مكانك")+" — قراية الساعة "+stamp+" (موديل Open-Meteo، مش رصد).";
+        }
+        if(wet.length) nowTxt+=" أول مطر متوقع الساعة "+hm(wet[0].t)+(whoSee(i0,12).length?" (شايفينه: "+whoSee(i0,12).join(" · ")+")":"")+".";
+        else nowTxt+=" ومفيش مطر متوقع لحد الساعة "+hm(t[lastIdx])+".";
+      } else {
+        const a0=slice[0];
+        if(a0.mm>=0.1) nowTxt="🌧 الساعة "+hm(a0.t)+" عند "+(L.name||"مكانك")+": متوقع مطر "+a0.mm.toFixed(1)+" مم"+(a0.pp==null?"":" (احتمال "+Math.round(a0.pp)+"%)")+".";
+        else nowTxt="☁️ الساعة "+hm(a0.t)+" عند "+(L.name||"مكانك")+": مفيش مطر متوقع في الساعة دي"+(a0.pp==null?"":" (احتمال مطر "+Math.round(a0.pp)+"%)")+".";
+        nowTxt+=" ده الوقت اللي انت اختارته — توقع موديل، مش رصد.";
+      }
+      if(nowEl) nowEl.textContent=nowTxt;
       if(wet.length){
         const first=wet[0], top=wet.slice().sort((a,b)=>b.mm-a.mm)[0];
-        sum.textContent="متوقع مطر أول الساعة "+hm(first.t)+(first.pp==null?"":" (احتمال "+Math.round(first.pp)+"%)")+"، وأعلى كمية "+top.mm.toFixed(1)+" مم الساعة "+hm(top.t)+". الموديلات اللي شايفاه: "+(seen.join(" · ")||"—")+"؛ اللي مش شايفاه: "+(notSeen.join(" · ")||"—")+".";
+        sum.textContent="متوقع مطر أول الساعة "+hm(first.t)+" وأعلى كمية "+top.mm.toFixed(1)+" مم الساعة "+hm(top.t)+" ("+win+"). الموديلات اللي شايفاه: "+(seen.join(" · ")||"—")+"؛ اللي مش شايفاه: "+(notSeen.join(" · ")||"—")+".";
       } else if(notSeen.some(x=>x.indexOf("مش رادّ")>=0)){
-        sum.textContent="مفيش مطر متوقع في الـ12 ساعة الجاية حسب الموديلات اللي ردّت ("+seen.length+" من 4)"+(maxPp==null?"":"، أعلى احتمال "+Math.round(maxPp)+"%")+"، وباقي الموديلات مش رادّة دلوقتي.";
+        sum.textContent="مفيش مطر متوقع "+win+" حسب الموديلات اللي ردّت ("+seen.length+" من 4)"+(maxPp==null?"":"، أعلى احتمال "+Math.round(maxPp)+"%")+"، وباقي الموديلات مش رادّة دلوقتي.";
       } else {
-        sum.textContent="الأربع موديلات (ECMWF · ICON · GFS · GEM) مش متوقعة مطر في الـ12 ساعة الجاية (أعلى احتمال "+Math.round(maxPp)+"%، أعلى كمية "+maxMm.toFixed(1)+" مم).";
+        sum.textContent="الأربع موديلات (ECMWF · ICON · GFS · GEM) مش متوقعة مطر "+win+" (أعلى احتمال "+Math.round(maxPp||0)+"%، أعلى كمية "+maxMm.toFixed(1)+" مم).";
       }
       const bars=slice.map(x=>{
         const w=maxMm>0?Math.max(2,Math.round(x.mm/maxMm*100)):0;
         const col=x.mm>=2?"#1D5FA8":x.mm>=0.5?"#2E86C1":"#7FB3D5";
+        const lbl=(startIsNow&&x.t===t[i0])?"دلوقتي":hm(x.t);
         return '<div style="display:flex;align-items:center;gap:8px;padding:3px 0">'
-          +'<span style="flex:none;width:44px;font-size:11.5px;font-weight:700;color:#4A5C6E">'+hm(x.t)+'</span>'
+          +'<span style="flex:none;width:52px;font-size:11.5px;font-weight:700;color:#4A5C6E">'+lbl+'</span>'
           +'<span style="flex:1;height:12px;background:#EDF2F7;border-radius:999px;overflow:hidden"><span style="display:block;height:100%;width:'+w+'%;background:'+col+'"></span></span>'
           +'<span style="flex:none;width:86px;font-size:11px;color:#4A5C6E;text-align:left">'+(x.pp==null?"—":Math.round(x.pp)+"%")+' · '+x.mm.toFixed(1)+' مم</span>'
           +'</div>';
       }).join("");
       rows.innerHTML=bars;
-      src.innerHTML="المصدر: <b>Open-Meteo — أربع موديلات (ECMWF · ICON · GFS · GEM)</b> · وقت التوقع: <b>"+hm(t[i0])+"</b> · النقطة: "+(L.name||"مكانك")+" · كل الأرقام هنا <b>توقع</b>، مفيش رصد رادار.";
-      hint.textContent="توقع من موديل · "+hm(t[i0]);
+      src.innerHTML="المصدر: <b>Open-Meteo — أربع موديلات (ECMWF · ICON · GFS · GEM)</b> · البداية: <b>"+hm(t[i0])+(startIsNow?" (دلوقتي)":" (الوقت اللي اختارته)")+"</b> · النقطة: "+(L.name||"مكانك")+" · كل الأرقام هنا <b>توقع</b>، مفيش رصد رادار.";
+      hint.textContent=(startIsNow?"دلوقتي · ":"من ")+hm(t[i0])+" · توقع موديل";
       last=Date.now();
     }catch(e){
       hint.textContent="التوقع مش رادّ";
-      sum.textContent="مش قادر أجيب توقع المطر دلوقتي ("+String((e&&e.message)||e)+").";
-      rows.innerHTML=""; src.textContent="المصدر: Open-Meteo (موديل الطقس) — الطلب فشل، فمفيش أرقام.";
+      const nowEl2=g("rainNow"); if(nowEl2) nowEl2.textContent="";
+      g("rainSum").textContent="مش قادر أجيب توقع المطر دلوقتي ("+String((e&&e.message)||e)+").";
+      g("rainRows").innerHTML=""; g("rainSrc").textContent="المصدر: Open-Meteo (موديل الطقس) — الطلب فشل، فمفيش أرقام.";
+      lastLoc=(window.__wxLoc?window.__wxLoc.lat+","+window.__wxLoc.lon:"");
     }
     busy=false;
   }
@@ -3687,15 +3754,23 @@ setTimeout(fit,1500);})();
   if(rb) rb.addEventListener("click",()=>setTimeout(load,700));
   const oldSet=window.__wxSet;
   if(oldSet) window.__wxSet=function(o){ const r=oldSet.apply(this,arguments); try{
-    if(o&&o.lat!=null){ const hh=g("rainHint"), ss=g("rainSum"), sr=g("rainSrc"); if(hh) hh.textContent="بجيب التوقع…"; if(ss) ss.textContent="بجيب توقع المطر للمكان اللي محددّه…"; if(sr) sr.textContent=""; }
+    const hh=g("rainHint"), ss=g("rainSum"), sr=g("rainSrc"), nn=g("rainNow");
+    if(hh) hh.textContent="بجيب التوقع…"; if(ss) ss.textContent=""; if(sr) sr.textContent="";
+    if(nn) nn.textContent="بجيب اللي بيحصل دلوقتي…";
     setTimeout(load,700); }catch(e){} return r; };
+  ["rTime","rDay0","rDay1"].forEach(id=>{ const el=g(id); if(!el) return;
+    el.addEventListener("change",()=>setTimeout(load,400));
+    el.addEventListener("input",()=>setTimeout(load,400)); });
   setTimeout(load,2000);
-  setInterval(()=>{ if(!busy && last && Date.now()-last>30*60*1000) load(); },5*60*1000);
   setInterval(()=>{
+    if(busy) return;
     const L=window.__wxLoc;
-    const k=L?(L.lat+","+L.lon+","+(L.name||"")):"";
-    if(k!==lastKey && !busy){ lastKey=k; load(); }
-  },2000);
+    const lk=L?(L.lat+","+L.lon):"";
+    const S=pick();
+    const tk=(S.now?"now":S.key)+"|"+cairoNow().slice(0,13);
+    if(lk!==lastLoc||tk!==lastTime){ load(); return; }
+    if(last&&Date.now()-last>30*60e3) load();
+  },5000);
 })();
 </script>
 
