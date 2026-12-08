@@ -2547,6 +2547,7 @@ function renderNewUI(){
   }
   function fillForm(r){
     if(!r) return;
+    try{ window.__routeTime = r.time || null; }catch(e){}
     elFrom.value=r.from||""; elTo.value=r.to||""; elStop.value=r.stop||"";
     elTime.value=r.time||"07:30";
     const d1=$("rDay1"), d0=$("rDay0");
@@ -2667,6 +2668,8 @@ renderAll();
       const T=window.__trip; if(!T||!T.dest) return null;
       const to=(($("rTo")||{}).value||"").trim();
       if(!to||(T.to&&T.to!==to)) return null;
+      /* لو وقت التحرك اللي على الشاشة اتغيّر بعد ما الطريق اتحسب، الطريق قديم: منستخدمهوش */
+      try{ if(typeof departMs==="function" && Math.abs(departMs()-T.depart)>60e3) return null; }catch(e){}
       return T;
     }catch(e){ return null; }
   }
@@ -2725,7 +2728,7 @@ renderAll();
     const s=sel(), T=trip();
     when.textContent=T ? ("توصل "+s.tv+" · "+(T.dest.name||"الوجهة")) : ((s.day?"بكرة":"نهاردة")+" الساعة "+s.tv);
     const nh=$("nowHint"); if(nh) nh.textContent=T ? "على وقت وصولك ومكان الوجهة" : "على حسب الوقت اللي على الشاشة";
-    if(!window.__wxLoc){ box.classList.add("off"); ic.textContent="🧥"; line.textContent="حدد مكانك الأول (موقعي دلوقتي، دبوس على الخريطة أو منطقة) وأقولك تلبس إيه."; ex.innerHTML=""; return; }
+    if(!spot()){ box.classList.add("off"); ic.textContent="🧥"; line.textContent="حدد مكانك الأول (موقعي دلوقتي، دبوس على الخريطة أو منطقة) وأقولك تلبس إيه."; ex.innerHTML=""; return; }
     if(!W){ box.classList.add("off"); ic.textContent="🧥";
       line.textContent= tried&&!loading ? "مش قادر أجيب التوقع دلوقتي، جرّب تحدّث الصفحة." : "بجهّز التوقع…";
       ex.innerHTML=""; return; }
@@ -3017,9 +3020,13 @@ renderAll();
   window.__tSetNow=setNow;
   window.__tFix=function(){ window.__tAuto=false; last=null; paint(); };  /* مشوار محفوظ: بيستخدم وقته المخزن */
   const hasHashTime=/^#r=[^|]*\|[^|]*\|/.test(location.hash);
-  if(hasHashTime){ window.__tAuto=false; paint(); } else setNow();
+  /* مشوار محفوظ بوقته: بنحترم وقته زي ما هو، والوقت «دلوقتي» بيبقى افتراضي لما مفيش مشوار محفوظ */
+  if(hasHashTime || window.__routeTime){ window.__tAuto=false; paint(); } else setNow();
+  const reRoute=()=>{ setTimeout(()=>{ try{ const f=$("rFrom"), g2=$("rTo");
+      if(f&&g2&&f.value.trim()&&g2.value.trim()&&typeof runRoute==="function") runRoute(); }catch(e){} }, 1200); };
   t.addEventListener("input",e=>{ window.__tAuto=false; paint(); });
-  t.addEventListener("change",e=>{ window.__tAuto=false; paint(); });
+  t.addEventListener("change",e=>{ window.__tAuto=false; paint(); reRoute(); });
+  document.querySelectorAll('input[name="rDay"]').forEach(r=>r.addEventListener("change",reRoute));
   document.querySelectorAll('input[name="rDay"]').forEach(r=>r.addEventListener("change",()=>{ if($("rDay1").checked){ window.__tAuto=false; paint(); } }));
   if(btn) btn.addEventListener("click",()=>{ setNow(); });
   setInterval(tick,5000);
